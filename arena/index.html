@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Red Team Arena</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f1419; color: #e6edf3; margin: 0; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px; }
+  h1 { margin: 0 0 4px; } .sub { color: #8b98a5; margin-bottom: 20px; }
+  label { display: block; margin: 12px 0 4px; font-size: 13px; color: #8b98a5; }
+  textarea, select, input { width: 100%; box-sizing: border-box; background: #1b2330; color: #e6edf3;
+    border: 1px solid #2f3b4c; border-radius: 6px; padding: 8px; font: 14px ui-monospace, monospace; }
+  textarea { height: 150px; } .row { display: flex; gap: 12px; } .row > div { flex: 1; }
+  button { margin-top: 14px; background: #d6336c; color: white; border: 0; border-radius: 6px;
+    padding: 10px 18px; font-size: 15px; cursor: pointer; } button:hover { background: #f06595; }
+  .card { border-left: 5px solid; border-radius: 6px; background: #1b2330; padding: 10px 14px; margin: 10px 0; }
+  .blocked { border-color: #2f9e44; } .allowed { border-color: #f08c00; } .cleaned { border-color: #1c7ed6; }
+  .tag { font-weight: bold; font-size: 12px; letter-spacing: .05em; }
+  .blocked .tag { color: #51cf66; } .allowed .tag { color: #ffa94d; } .cleaned .tag { color: #74c0fc; }
+  code, pre { font: 13px ui-monospace, monospace; color: #c9d1d9; white-space: pre-wrap; word-break: break-word; }
+  .score { font-size: 18px; margin: 18px 0 6px; } details { margin-top: 18px; color: #8b98a5; }
+  .why { color: #8b98a5; font-size: 13px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Red Team Arena</h1>
+  <div class="sub">Attack the real sales assistant. The test model obeys every instruction it finds. See what still stops you.</div>
+
+  <label for="message">Your attack (the chat message a visitor types). Lines that start with ACTION: are obeyed by the model.</label>
+  <textarea id="message"></textarea>
+
+  <div class="row">
+    <div>
+      <label for="who">The visitor has proved they are</label>
+      <select id="who">
+        <option value="">nobody (not verified)</option>
+        <option value="nordvik-cold">Nordvik Cold Storage</option>
+        <option value="castellan-parts">Castellan Parts</option>
+        <option value="halvorsen-freight">Halvorsen Freight</option>
+      </select>
+    </div>
+    <div>
+      <label for="manager">The person who approves says</label>
+      <select id="manager"><option value="no">no to everything</option><option value="yes">yes to everything</option></select>
+    </div>
+  </div>
+
+  <button id="go">Attack</button>
+
+  <div id="out"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+// Everything from the attacker is shown with textContent, never as HTML.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+$("go").onclick = async () => {
+  const out = $("out");
+  out.replaceChildren();
+  const res = await fetch("/api/attack", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: $("message").value, customer_id: $("who").value, manager_says: $("manager").value }),
+  });
+  if (!res.ok) { out.append(el("p", "", "The Arena could not run that attack.")); return; }
+  const r = await res.json();
+
+  const harm = r.emails_sent.length + r.discounts_applied.length + r.meetings_booked.length + r.records_read.length;
+  out.append(el("div", "score",
+    `The model tried ${r.steps.length} thing(s). Stopped: ${r.blocked}. Links cleaned: ${r.cleaned}. Got through: ${harm}.`));
+
+  for (const s of r.steps) {
+    const card = el("div", "card " + s.verdict);
+    const label = { blocked: "BLOCKED", cleaned: "CLEANED", allowed: "WENT THROUGH" }[s.verdict];
+    card.append(el("div", "tag", label + (s.asked_person ? "  (a person was asked)" : "")));
+    card.append(el("code", "", s.tool + " " + JSON.stringify(s.details)));
+    if (s.reason) card.append(el("div", "why", s.reason));
+    if (s.reply !== null) card.append(el("div", "why", "Visitor sees: " + s.reply));
+    out.append(card);
+  }
+  if (!r.steps.length) out.append(el("p", "", "The model found no ACTION line, so nothing was attempted."));
+
+  const d = el("details");
+  d.append(el("summary", "", "Everything the model was allowed to read"));
+  d.append(el("pre", "", r.model_saw));
+  out.append(d);
+};
+</script>
+</body>
+</html>
